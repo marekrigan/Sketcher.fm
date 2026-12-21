@@ -1,10 +1,11 @@
 {
-  "name": "Mini MIDI Looper",
-  "short_name": "MIDI Looper",
+  "name": "sketcher.fm",
+  "short_name": "sketcher.fm",
+  "description": "Jednoduchý mobilný MIDI skicár v štýle REAPERa s vlastnými JSFX-like nástrojmi a exportom .mid",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#121212",
-  "theme_color": "#1e1e1e",
+  "background_color": "#111318",
+  "theme_color": "#181b22",
   "icons": [
     {
       "src": "icon.svg",

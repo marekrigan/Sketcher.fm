@@ -3,304 +3,855 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#1e1e1e" />
-  <title>Mini MIDI Looper</title>
+  <meta name="theme-color" content="#181b22" />
+  <title>sketcher.fm</title>
   <link rel="manifest" href="manifest.json" />
+  <script src="https://cdn.jsdelivr.net/npm/@tonejs/midi@2.0.28/build/Midi.min.js"></script>
+  <script src="https://g200kg.github.io/webaudio-tinysynth/webaudio-tinysynth.js"></script>
   <style>
+    :root {
+      --bg: #111318;
+      --panel: #181b22;
+      --panel-2: #222733;
+      --border: #2e3545;
+      --text: #eef2f7;
+      --muted: #98a2b3;
+      --accent: #4ea8de;
+      --drum: #f59e0b;
+      --rec: #ef4444;
+      --play: #22c55e;
+    }
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
     body {
-      margin: 0; font-family: system-ui, -apple-system, sans-serif;
-      background: #121212; color: #f5f5f5;
-      display: flex; flex-direction: column; height: 100dvh; padding: 12px; gap: 10px;
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 10px;
     }
-    header { display: flex; justify-content: space-between; align-items: center; }
-    h1 { font-size: 1.1rem; margin: 0; }
-    .badge { font-size: 0.75rem; padding: 4px 8px; border-radius: 12px; background: #2c2c2c; color: #aaa; }
-    .badge.ok { background: #1b4332; color: #74c69d; }
-    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    select, button {
-      background: #242424; color: #fff; border: 1px solid #383838;
-      border-radius: 10px; padding: 12px; font-size: 0.95rem; font-weight: 600;
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--panel);
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .brand { font-weight: 700; font-size: 1.05rem; letter-spacing: 0.2px; }
+    .brand span { color: var(--accent); }
+    .midi-pill {
+      font-size: 0.75rem;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      max-width: 170px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .midi-pill.ok { color: #86efac; border-color: #166534; background: #14291d; }
+
+    .transport {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      background: var(--panel);
+      padding: 8px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .transport-sub {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--panel);
+      padding: 8px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .transport-sub label { font-size: 0.8rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+    input[type="number"], select {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 0.85rem;
+    }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
     }
     button:active { transform: scale(0.98); }
-    button.rec { background: #7f1d1d; border-color: #ef4444; }
-    button.rec.active { background: #ef4444; animation: pulse 1s infinite; }
-    button.play.active { background: #15803d; border-color: #22c55e; }
-    @keyframes pulse { 50% { opacity: 0.6; } }
-    .tracks {
-      flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
-      background: #181818; padding: 10px; border-radius: 12px; border: 1px solid #2a2a2a;
+    button.play.active { background: #166534; border-color: var(--play); color: #dcfce7; }
+    button.rec.active { background: #7f1d1d; border-color: var(--rec); color: #fee2e2; }
+    button.primary { background: #1d4ed8; border-color: #3b82f6; }
+
+    .arrange {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
-    .track {
-      display: flex; justify-content: space-between; align-items: center;
-      background: #242424; padding: 10px 12px; border-radius: 8px;
+    .bars-header {
+      display: grid;
+      grid-template-columns: 124px repeat(4, 1fr);
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-align: center;
     }
-    .track.muted { opacity: 0.45; }
-    .track-btns { display: flex; gap: 6px; }
-    .track-btns button { padding: 6px 10px; font-size: 0.8rem; }
-    .keyboard {
-      display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; height: 110px;
+    .track-row {
+      display: grid;
+      grid-template-columns: 124px repeat(4, 1fr);
+      gap: 6px;
+      align-items: stretch;
     }
+    .track-meta {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      justify-content: center;
+    }
+    .track-title { font-size: 0.8rem; font-weight: 700; }
+    .track-sub { font-size: 0.7rem; color: var(--muted); }
+    .track-actions { display: flex; gap: 4px; margin-top: 2px; }
+    .track-actions button { padding: 3px 6px; font-size: 0.7rem; flex: 1; }
+    .track-actions button.muted { background: #451a03; border-color: #d97706; color: #fde68a; }
+
+    .bar-cell {
+      min-height: 64px;
+      background: #14171d;
+      border: 1px dashed #2b3242;
+      border-radius: 8px;
+      padding: 4px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .bar-cell.selected { outline: 2px solid var(--accent); }
+    .bar-cell.playing { background: #1a2436; border-style: solid; border-color: var(--accent); }
+    .clip {
+      border-radius: 6px;
+      padding: 4px 6px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: #0b0d10;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .clip.synth { background: var(--accent); }
+    .clip.drums { background: var(--drum); }
+    .clip small { font-weight: 600; opacity: 0.85; }
+
+    .editor {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .editor-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .editor-title { font-size: 0.9rem; font-weight: 700; }
+    .inst-params { display: flex; flex-direction: column; gap: 6px; }
+
+    .drum-grid { display: flex; flex-direction: column; gap: 6px; overflow-x: auto; }
+    .drum-row {
+      display: grid;
+      grid-template-columns: 76px repeat(16, minmax(22px, 1fr));
+      gap: 3px;
+      align-items: center;
+    }
+    .drum-label { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+    .step-btn {
+      height: 28px;
+      padding: 0;
+      border-radius: 5px;
+      background: #151820;
+      border: 1px solid #2b3242;
+    }
+    .step-btn.on { background: var(--drum); border-color: #fbbf24; }
+    .step-btn.beat-start { border-left: 2px solid #475569; }
+
+    .piano { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; height: 92px; }
     .key {
-      background: #e5e5e5; color: #111; border-radius: 0 0 8px 8px;
-      display: flex; align-items: flex-end; justify-content: center;
-      padding-bottom: 8px; font-weight: bold; font-size: 0.8rem;
+      background: #e2e8f0;
+      color: #0f172a;
+      border-radius: 0 0 8px 8px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding-bottom: 6px;
+      font-weight: 700;
+      font-size: 0.78rem;
+      cursor: pointer;
     }
-    .key:active, .key.active { background: #60a5fa; color: #fff; }
+    .key:active, .key.active { background: var(--accent); color: #fff; }
+    .hint { font-size: 0.75rem; color: var(--muted); }
   </style>
 </head>
 <body>
 
   <header>
-    <h1>🎹 MIDI Layer</h1>
-    <span id="midiStatus" class="badge">MIDI: Hľadám...</span>
+    <div class="brand">sketcher<span>.fm</span></div>
+    <div id="midiStatus" class="midi-pill">MIDI: čakám...</div>
   </header>
 
-  <div class="controls">
-    <select id="soundPreset">
-      <option value="keys">Zvuk: Soft Keys</option>
-      <option value="synth">Zvuk: Synth Lead</option>
-      <option value="bass">Zvuk: Deep Bass</option>
-    </select>
-    <button id="recBtn" class="rec">● Nahrať stopu</button>
-    <button id="playBtn" class="play">▶ Prehrať vrstvy</button>
+  <div class="transport">
+    <button id="playBtn" class="play">▶ Play</button>
     <button id="stopBtn">■ Stop</button>
+    <button id="recBtn" class="rec">● Rec Takt</button>
+    <button id="exportRecordedBtn" class="primary">💾 Nahrané</button>
   </div>
 
-  <div class="tracks" id="trackList">
-    <div style="color:#777; font-size:0.85rem; text-align:center; margin-top:20px;">
-      Zatiaľ žiadne stopy. Stlač „Nahrať stopu“ a zahraj na MIDI klávesoch alebo displeji.
+  <div class="transport-sub">
+    <label>BPM <input id="bpmInput" type="number" min="50" max="220" value="110" style="width:68px" /></label>
+    <button id="exportBtn">⬇ Celé .MID</button>
+    <button id="importTrigger">⬆ Import .MID</button>
+    <input id="importFile" type="file" accept=".mid,.midi" hidden />
+    <button id="clearClipBtn">Vymazať klip</button>
+  </div>
+
+  <div class="arrange">
+    <div class="bars-header">
+      <div>Stopy (4 takty)</div>
+      <div>Takt 1</div>
+      <div>Takt 2</div>
+      <div>Takt 3</div>
+      <div>Takt 4</div>
+    </div>
+
+    <div class="track-row" id="row-synth">
+      <div class="track-meta">
+        <div class="track-title">Synth</div>
+        <div class="track-sub">CH 1 • GM / SFM</div>
+        <select id="gmProgram">
+          <option value="0">000 Grand Piano</option>
+          <option value="4">004 Electric Piano</option>
+          <option value="33">033 Finger Bass</option>
+          <option value="38">038 Synth Bass 1</option>
+          <option value="80">080 Square Lead</option>
+          <option value="81">081 Saw Lead</option>
+          <option value="89">089 Warm Pad</option>
+        </select>
+        <button id="addInstBtn" style="padding:4px 6px;font-size:0.7rem;">+ Instrument</button>
+        <input id="instFileInput" type="file" accept=".js,.mjs" hidden />
+        <div class="track-actions">
+          <button id="mute-synth">Mute</button>
+        </div>
+      </div>
+      <div class="bar-cell" data-track="synth" data-bar="0"></div>
+      <div class="bar-cell" data-track="synth" data-bar="1"></div>
+      <div class="bar-cell" data-track="synth" data-bar="2"></div>
+      <div class="bar-cell" data-track="synth" data-bar="3"></div>
+    </div>
+
+    <div class="track-row" id="row-drums">
+      <div class="track-meta">
+        <div class="track-title">Drums</div>
+        <div class="track-sub">CH 10 • GM Kit</div>
+        <div class="track-sub">Kick / Snare / HH</div>
+        <div class="track-actions">
+          <button id="mute-drums">Mute</button>
+        </div>
+      </div>
+      <div class="bar-cell" data-track="drums" data-bar="0"></div>
+      <div class="bar-cell" data-track="drums" data-bar="1"></div>
+      <div class="bar-cell" data-track="drums" data-bar="2"></div>
+      <div class="bar-cell" data-track="drums" data-bar="3"></div>
     </div>
   </div>
 
-  <div class="keyboard" id="touchKeys"></div>
+  <div class="editor">
+    <div class="editor-top">
+      <div class="editor-title" id="editorTitle">Editor: Synth • Takt 1</div>
+      <div class="hint" id="editorHint">Ťukni na takt vyššie a uprav alebo nahraj noty.</div>
+    </div>
+    <div id="instParams" class="inst-params"></div>
+    <div id="editorBody"></div>
+  </div>
 
-  <script>
-    // 1. Registrácia Service Workera pre PWA
+  <script type="module">
+    import { InstrumentRegistry } from './instrument-loader.js';
+
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(console.error);
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
-    // 2. Web Audio API Syntetizátor (základné zvuky)
-    let ctx = null;
-    const activeOscs = new Map();
+    const DRUM_ROWS = [
+      { name: 'Kick', note: 36 },
+      { name: 'Snare', note: 38 },
+      { name: 'Hat Cl', note: 42 },
+      { name: 'Hat Op', note: 46 },
+      { name: 'Clap', note: 39 }
+    ];
 
-    function ensureAudio() {
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
-    }
-
-    function midiToFreq(note) {
-      return 440 * Math.pow(2, (note - 69) / 12);
-    }
-
-    function playNote(note, velocity = 100, presetOverride = null) {
-      ensureAudio();
-      const key = `${presetOverride || 'live'}_${note}`;
-      if (activeOscs.has(key)) stopNote(note, presetOverride);
-
-      const preset = presetOverride || document.getElementById('soundPreset').value;
-      const osc = ctx.createOscillator();
-      const filter = ctx.createBiquadFilter();
-      const gain = ctx.createGain();
-
-      if (preset === 'keys') {
-        osc.type = 'triangle';
-        filter.type = 'lowpass';
-        filter.frequency.value = 1800;
-      } else if (preset === 'synth') {
-        osc.type = 'sawtooth';
-        filter.type = 'lowpass';
-        filter.frequency.value = 2600;
-      } else {
-        osc.type = 'square';
-        filter.type = 'lowpass';
-        filter.frequency.value = 550;
-      }
-
-      osc.frequency.value = midiToFreq(note);
-      const vol = (velocity / 127) * 0.25;
-      gain.gain.setValueAtTime(0.001, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(Math.max(vol, 0.01), ctx.currentTime + 0.015);
-
-      osc.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-
-      activeOscs.set(key, { osc, gain });
-    }
-
-    function stopNote(note, presetOverride = null) {
-      const key = `${presetOverride || 'live'}_${note}`;
-      const voice = activeOscs.get(key);
-      if (!voice || !ctx) return;
-      voice.gain.gain.setValueAtTime(voice.gain.gain.value, ctx.currentTime);
-      voice.gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.08);
-      voice.osc.stop(ctx.currentTime + 0.09);
-      activeOscs.delete(key);
-    }
-
-    // 3. Web MIDI API (pripojenie fyzických klávesov)
-    const midiStatus = document.getElementById('midiStatus');
-    if (navigator.requestMIDIAccess) {
-      navigator.requestMIDIAccess().then((access) => {
-        const updateInputs = () => {
-          const inputs = Array.from(access.inputs.values());
-          if (inputs.length > 0) {
-            midiStatus.textContent = `MIDI: ${inputs[0].name}`;
-            midiStatus.classList.add('ok');
-            inputs.forEach((input) => {
-              input.onmidimessage = (msg) => {
-                const [status, note, vel] = msg.data;
-                const cmd = status & 0xf0;
-                if (cmd === 144 && vel > 0) handleNoteOn(note, vel);
-                else if (cmd === 128 || (cmd === 144 && vel === 0)) handleNoteOff(note);
-              };
-            });
-          } else {
-            midiStatus.textContent = 'MIDI: Nepripojené';
-            midiStatus.classList.remove('ok');
-          }
-        };
-        updateInputs();
-        access.onstatechange = updateInputs;
-      }).catch(() => {
-        midiStatus.textContent = 'MIDI: Nepodporované';
-      });
-    } else {
-      midiStatus.textContent = 'MIDI: Len dotyk (iOS)';
-    }
-
-    // 4. Vrstvenie stôp (Multi-track MIDI Recorder & Looper)
-    let tracks = [];
-    let isRecording = false;
-    let recStart = 0;
-    let currentEvents = [];
-    let playbackTimers = [];
-
-    function handleNoteOn(note, vel = 100) {
-      playNote(note, vel);
-      if (isRecording) {
-        currentEvents.push({ type: 'on', note, vel, time: performance.now() - recStart });
-      }
-    }
-
-    function handleNoteOff(note) {
-      stopNote(note);
-      if (isRecording) {
-        currentEvents.push({ type: 'off', note, time: performance.now() - recStart });
-      }
-    }
-
-    const recBtn = document.getElementById('recBtn');
-    const playBtn = document.getElementById('playBtn');
-    const stopBtn = document.getElementById('stopBtn');
-
-    recBtn.onclick = () => {
-      ensureAudio();
-      if (!isRecording) {
-        isRecording = true;
-        recStart = performance.now();
-        currentEvents = [];
-        recBtn.textContent = '■ Uložiť stopu';
-        recBtn.classList.add('active');
-        if (tracks.length > 0) playAllTracks(); // Pri vrstvení pustí existujúce stopy do pozadia
-      } else {
-        isRecording = false;
-        recBtn.textContent = '● Nahrať stopu';
-        recBtn.classList.remove('active');
-        stopAllTracks();
-        if (currentEvents.length > 0) {
-          tracks.push({
-            id: Date.now(),
-            name: `Stopa ${tracks.length + 1}`,
-            preset: document.getElementById('soundPreset').value,
-            events: currentEvents,
-            muted: false
-          });
-          renderTracks();
-        }
+    const state = {
+      bpm: 110,
+      bars: 4,
+      program: 0,
+      muted: { synth: false, drums: false },
+      selected: { track: 'synth', bar: 0 },
+      clips: {
+        synth: [
+          { notes: [
+            { midi: 60, startBeat: 0, durBeats: 1, vel: 100 },
+            { midi: 64, startBeat: 1, durBeats: 1, vel: 95 },
+            { midi: 67, startBeat: 2, durBeats: 1, vel: 100 },
+            { midi: 72, startBeat: 3, durBeats: 1, vel: 105 }
+          ]},
+          null, null, null
+        ],
+        drums: [createDefaultDrumClip(), null, null, null]
       }
     };
 
-    function playAllTracks() {
-      stopAllTracks();
-      if (tracks.length === 0) return;
-      playBtn.classList.add('active');
+    function createDefaultDrumClip() {
+      const steps = {};
+      DRUM_ROWS.forEach((r) => { steps[r.note] = Array(16).fill(false); });
+      [0, 8].forEach((i) => { steps[36][i] = true; });
+      [4, 12].forEach((i) => { steps[38][i] = true; });
+      for (let i = 0; i < 16; i += 2) steps[42][i] = true;
+      return { steps };
+    }
 
-      let maxDuration = 0;
-      tracks.forEach((track) => {
-        if (track.muted) return;
-        track.events.forEach((ev) => {
-          if (ev.time > maxDuration) maxDuration = ev.time;
-          const t = setTimeout(() => {
-            if (ev.type === 'on') playNote(ev.note, ev.vel, track.preset);
-            else stopNote(ev.note, track.preset);
-          }, ev.time);
-          playbackTimers.push(t);
+    const registry = new InstrumentRegistry();
+    let activeCustomInstId = null;
+    let synth = null;
+    let fallbackCtx = null;
+
+    function getAudioCtx() {
+      if (!synth && typeof WebAudioTinySynth === 'function') {
+        try {
+          synth = new WebAudioTinySynth();
+          synth.setProgram(0, state.program);
+        } catch (_) {
+          synth = null;
+        }
+      }
+      const ctx = (synth && synth.audioCtx)
+        ? synth.audioCtx
+        : (fallbackCtx ||= new (window.AudioContext || window.webkitAudioContext)());
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+
+    function triggerNoteOn(track, midi, vel = 100) {
+      const ctx = getAudioCtx();
+      if (track === 'synth' && activeCustomInstId) {
+        registry.noteOn(activeCustomInstId, ctx, ctx.destination, midi, vel);
+        return;
+      }
+      if (synth) {
+        const ch = track === 'drums' ? 9 : 0;
+        if (track === 'synth') synth.setProgram(0, state.program);
+        synth.send([0x90 + ch, midi, vel]);
+      } else {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        if (track === 'drums') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(midi === 36 ? 110 : 240, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(45, ctx.currentTime + 0.08);
+        } else {
+          osc.type = 'triangle';
+          osc.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+        }
+        gain.gain.setValueAtTime(0.18, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.19);
+      }
+    }
+
+    function triggerNoteOff(track, midi) {
+      const ctx = getAudioCtx();
+      if (track === 'synth' && activeCustomInstId) {
+        registry.noteOff(activeCustomInstId, ctx, midi);
+        return;
+      }
+      if (synth) {
+        const ch = track === 'drums' ? 9 : 0;
+        synth.send([0x80 + ch, midi, 0]);
+      }
+    }
+
+    let isPlaying = false;
+    let isRecording = false;
+    let playInterval = null;
+    let recStartMs = 0;
+    const liveHeldNotes = new Map();
+
+    function stopPlayback() {
+      isPlaying = false;
+      isRecording = false;
+      clearInterval(playInterval);
+      playInterval = null;
+      document.getElementById('playBtn').classList.remove('active');
+      document.getElementById('recBtn').classList.remove('active');
+      document.querySelectorAll('.bar-cell.playing').forEach((el) => el.classList.remove('playing'));
+      if (synth) {
+        for (let ch = 0; ch < 16; ch++) synth.send([0xb0 + ch, 123, 0]);
+      }
+    }
+
+    function startPlayback(recordCurrentBar = false) {
+      stopPlayback();
+      getAudioCtx();
+      state.bpm = Number(document.getElementById('bpmInput').value) || 110;
+      isPlaying = true;
+      isRecording = recordCurrentBar;
+      document.getElementById('playBtn').classList.add('active');
+      if (recordCurrentBar) {
+        document.getElementById('recBtn').classList.add('active');
+        const { track, bar } = state.selected;
+        if (track === 'synth' && !state.clips.synth[bar]) state.clips.synth[bar] = { notes: [] };
+      }
+
+      const stepMs = (60 / state.bpm / 4) * 1000;
+      let globalStep = 0;
+      recStartMs = performance.now();
+
+      const tick = () => {
+        const bar = Math.floor(globalStep / 16) % state.bars;
+        const stepInBar = globalStep % 16;
+
+        document.querySelectorAll('.bar-cell.playing').forEach((el) => el.classList.remove('playing'));
+        document.querySelectorAll(`.bar-cell[data-bar="${bar}"]`).forEach((el) => el.classList.add('playing'));
+
+        if (!state.muted.drums && state.clips.drums[bar]) {
+          DRUM_ROWS.forEach((r) => {
+            if (state.clips.drums[bar].steps[r.note]?.[stepInBar]) triggerNoteOn('drums', r.note, 105);
+          });
+        }
+
+        if (!state.muted.synth && state.clips.synth[bar]) {
+          const beatStart = stepInBar * 0.25;
+          const beatEnd = beatStart + 0.25;
+          state.clips.synth[bar].notes.forEach((n) => {
+            if (n.startBeat >= beatStart && n.startBeat < beatEnd) {
+              triggerNoteOn('synth', n.midi, n.vel || 100);
+              const durMs = Math.max(80, (n.durBeats || 0.25) * (60 / state.bpm) * 1000);
+              setTimeout(() => triggerNoteOff('synth', n.midi), durMs);
+            }
+          });
+        }
+        globalStep++;
+      };
+
+      tick();
+      playInterval = setInterval(tick, stepMs);
+    }
+
+    function handleLiveNoteOn(midi, vel = 100) {
+      triggerNoteOn('synth', midi, vel);
+      if (isRecording && state.selected.track === 'synth') {
+        const bar = state.selected.bar;
+        if (!state.clips.synth[bar]) state.clips.synth[bar] = { notes: [] };
+        const beatDurSec = 60 / state.bpm;
+        const barDurSec = beatDurSec * 4;
+        const elapsedSec = ((performance.now() - recStartMs) / 1000) % barDurSec;
+        const startBeat = Math.min(3.75, Math.round((elapsedSec / beatDurSec) * 4) / 4);
+        liveHeldNotes.set(midi, { startBeat, startTime: performance.now() });
+      }
+    }
+
+    function handleLiveNoteOff(midi) {
+      triggerNoteOff('synth', midi);
+      if (isRecording && state.selected.track === 'synth' && liveHeldNotes.has(midi)) {
+        const info = liveHeldNotes.get(midi);
+        liveHeldNotes.delete(midi);
+        const beatDurSec = 60 / state.bpm;
+        const heldBeats = Math.max(0.25, Math.min(4 - info.startBeat, (performance.now() - info.startTime) / 1000 / beatDurSec));
+        const bar = state.selected.bar;
+        state.clips.synth[bar].notes.push({
+          midi,
+          startBeat: info.startBeat,
+          durBeats: Math.round(heldBeats * 4) / 4,
+          vel: 100
+        });
+        renderArrange();
+        renderEditor();
+      }
+    }
+
+    // Web MIDI
+    const midiBadge = document.getElementById('midiStatus');
+    if (navigator.requestMIDIAccess) {
+      navigator.requestMIDIAccess().then((access) => {
+        const refresh = () => {
+          const inputs = [...access.inputs.values()];
+          if (inputs.length) {
+            midiBadge.textContent = `MIDI: ${inputs[0].name}`;
+            midiBadge.classList.add('ok');
+            inputs.forEach((inp) => {
+              inp.onmidimessage = (ev) => {
+                const [st, d1, d2 = 0] = ev.data;
+                const cmd = st & 0xf0;
+                if (cmd === 0x90 && d2 > 0) handleLiveNoteOn(d1, d2);
+                else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) handleLiveNoteOff(d1);
+              };
+            });
+          } else {
+            midiBadge.textContent = 'MIDI: nepripojené';
+            midiBadge.classList.remove('ok');
+          }
+        };
+        refresh();
+        access.onstatechange = refresh;
+      }).catch(() => { midiBadge.textContent = 'MIDI: nedostupné'; });
+    } else {
+      midiBadge.textContent = 'MIDI: len dotyk/klávesy';
+    }
+
+    // Export & Download (s Web Share fallbackom pre mobil)
+    function buildMidiFromTracks({ onlyNonEmpty = false } = {}) {
+      if (!window.Midi) {
+        alert('Knižnica @tonejs/midi nie je načítaná.');
+        return null;
+      }
+      const bpm = Number(document.getElementById('bpmInput').value) || 110;
+      const beatSec = 60 / bpm;
+      const midi = new window.Midi();
+      midi.header.setTempo(bpm);
+
+      const synthNotes = [];
+      for (let bar = 0; bar < state.bars; bar++) {
+        const clip = state.clips.synth[bar];
+        if (!clip?.notes?.length) continue;
+        clip.notes.forEach((n) => {
+          synthNotes.push({
+            midi: n.midi,
+            time: (bar * 4 + n.startBeat) * beatSec,
+            duration: Math.max(0.08 * beatSec, (n.durBeats || 0.25) * beatSec),
+            velocity: (n.vel || 100) / 127
+          });
+        });
+      }
+      if (!onlyNonEmpty || synthNotes.length > 0) {
+        const tr = midi.addTrack();
+        tr.name = 'sketcher.fm Synth';
+        tr.channel = 0;
+        tr.instrument.number = state.program;
+        synthNotes.forEach((n) => tr.addNote(n));
+      }
+
+      const drumNotes = [];
+      for (let bar = 0; bar < state.bars; bar++) {
+        const clip = state.clips.drums[bar];
+        if (!clip?.steps) continue;
+        DRUM_ROWS.forEach((r) => {
+          clip.steps[r.note]?.forEach((active, stepIdx) => {
+            if (!active) return;
+            drumNotes.push({
+              midi: r.note,
+              time: (bar * 4 + stepIdx * 0.25) * beatSec,
+              duration: 0.2 * beatSec,
+              velocity: 0.85
+            });
+          });
+        });
+      }
+      if (!onlyNonEmpty || drumNotes.length > 0) {
+        const tr = midi.addTrack();
+        tr.name = 'sketcher.fm Drums';
+        tr.channel = 9;
+        drumNotes.forEach((n) => tr.addNote(n));
+      }
+
+      return midi.toArray();
+    }
+
+    async function downloadMidiBytes(bytes, filename) {
+      const blob = new Blob([bytes], { type: 'audio/midi' });
+      const file = new File([blob], filename, { type: 'audio/midi' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: filename });
+          return;
+        } catch (err) {
+          if (err?.name === 'AbortError') return;
+        }
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    async function importMidi(file) {
+      if (!window.Midi || !file) return;
+      const buf = await file.arrayBuffer();
+      const midi = new window.Midi(buf);
+      const bpm = Math.round(midi.header.tempos[0]?.bpm || state.bpm);
+      state.bpm = bpm;
+      document.getElementById('bpmInput').value = bpm;
+
+      const beatSec = 60 / bpm;
+      const barSec = beatSec * 4;
+      state.clips.synth = [null, null, null, null];
+      state.clips.drums = [null, null, null, null];
+
+      midi.tracks.forEach((tr) => {
+        const isDrum = tr.channel === 9 || /drum|perc/i.test(tr.name);
+        tr.notes.forEach((note) => {
+          const bar = Math.floor(note.time / barSec);
+          if (bar < 0 || bar >= state.bars) return;
+          if (isDrum) {
+            if (!state.clips.drums[bar]) state.clips.drums[bar] = createDefaultDrumClip();
+            const step = Math.max(0, Math.min(15, Math.round(((note.time % barSec) / beatSec) * 4)));
+            const mappedNote = DRUM_ROWS.some((r) => r.note === note.midi) ? note.midi : 36;
+            state.clips.drums[bar].steps[mappedNote][step] = true;
+          } else {
+            if (!state.clips.synth[bar]) state.clips.synth[bar] = { notes: [] };
+            const startBeat = Math.max(0, Math.min(3.75, Math.round(((note.time % barSec) / beatSec) * 4) / 4));
+            const durBeats = Math.max(0.25, Math.round((note.duration / beatSec) * 4) / 4);
+            state.clips.synth[bar].notes.push({
+              midi: note.midi,
+              startBeat,
+              durBeats,
+              vel: Math.round((note.velocity || 0.8) * 127)
+            });
+          }
         });
       });
 
-      // Automatické opakovanie slučky (loop)
-      const loopTimer = setTimeout(() => {
-        if (playBtn.classList.contains('active')) playAllTracks();
-      }, maxDuration + 150);
-      playbackTimers.push(loopTimer);
+      renderArrange();
+      renderEditor();
     }
 
-    function stopAllTracks() {
-      playbackTimers.forEach(clearTimeout);
-      playbackTimers = [];
-      playBtn.classList.remove('active');
-      activeOscs.forEach((_, key) => {
-        const [preset, note] = key.split('_');
-        stopNote(Number(note), preset === 'live' ? null : preset);
+    function refreshInstrumentSelect() {
+      const sel = document.getElementById('gmProgram');
+      sel.querySelectorAll('option[data-custom="1"]').forEach((el) => el.remove());
+      registry.list().forEach((inst) => {
+        const opt = document.createElement('option');
+        opt.value = inst.id;
+        opt.textContent = `★ ${inst.name}`;
+        opt.dataset.custom = '1';
+        sel.appendChild(opt);
       });
     }
 
-    playBtn.onclick = playAllTracks;
-    stopBtn.onclick = stopAllTracks;
+    function renderArrange() {
+      document.querySelectorAll('.bar-cell').forEach((cell) => {
+        const track = cell.dataset.track;
+        const bar = Number(cell.dataset.bar);
+        cell.classList.toggle('selected', state.selected.track === track && state.selected.bar === bar);
+        const clip = state.clips[track][bar];
+        if (!clip) {
+          cell.innerHTML = `<span style="color:#475569;font-size:0.7rem;margin:auto;">+ klip</span>`;
+          return;
+        }
+        if (track === 'synth') {
+          cell.innerHTML = `<div class="clip synth"><span>Synth</span><small>${clip.notes.length} nôt</small></div>`;
+        } else {
+          const hits = Object.values(clip.steps).flat().filter(Boolean).length;
+          cell.innerHTML = `<div class="clip drums"><span>Drums</span><small>${hits} úderov</small></div>`;
+        }
+      });
+    }
 
-    function renderTracks() {
-      const list = document.getElementById('trackList');
-      if (tracks.length === 0) {
-        list.innerHTML = '<div style="color:#777; font-size:0.85rem; text-align:center; margin-top:20px;">Žiadne stopy.</div>';
-        return;
+    function renderEditor() {
+      const { track, bar } = state.selected;
+      document.getElementById('editorTitle').textContent =
+        `Editor: ${track === 'synth' ? 'Synth (CH 1)' : 'Drums (CH 10)'} • Takt ${bar + 1}`;
+      const body = document.getElementById('editorBody');
+      const hint = document.getElementById('editorHint');
+      const paramsEl = document.getElementById('instParams');
+
+      if (track === 'synth' && activeCustomInstId) {
+        registry.renderParamsUI(paramsEl, activeCustomInstId);
+      } else {
+        paramsEl.innerHTML = '';
       }
-      list.innerHTML = '';
-      tracks.forEach((t, idx) => {
-        const div = document.createElement('div');
-        div.className = `track ${t.muted ? 'muted' : ''}`;
-        div.innerHTML = `
-          <div><strong>${t.name}</strong> <small style="color:#aaa">(${t.preset})</small></div>
-          <div class="track-btns">
-            <button onclick="toggleMute(${idx})">${t.muted ? 'Unmute' : 'Mute'}</button>
-            <button onclick="deleteTrack(${idx})">✕</button>
-          </div>
-        `;
-        list.appendChild(div);
-      });
+
+      if (track === 'drums') {
+        hint.textContent = 'Naklikaj 16-krokový beat (4 doby po 4 kroky).';
+        if (!state.clips.drums[bar]) state.clips.drums[bar] = createDefaultDrumClip();
+        const clip = state.clips.drums[bar];
+
+        const grid = document.createElement('div');
+        grid.className = 'drum-grid';
+        DRUM_ROWS.forEach((r) => {
+          const row = document.createElement('div');
+          row.className = 'drum-row';
+          const lbl = document.createElement('div');
+          lbl.className = 'drum-label';
+          lbl.textContent = r.name;
+          row.appendChild(lbl);
+
+          for (let s = 0; s < 16; s++) {
+            const btn = document.createElement('button');
+            btn.className = 'step-btn' + (clip.steps[r.note][s] ? ' on' : '') + (s % 4 === 0 ? ' beat-start' : '');
+            btn.onclick = () => {
+              clip.steps[r.note][s] = !clip.steps[r.note][s];
+              if (clip.steps[r.note][s]) triggerNoteOn('drums', r.note, 105);
+              renderArrange();
+              renderEditor();
+            };
+            row.appendChild(btn);
+          }
+          grid.appendChild(row);
+        });
+        body.innerHTML = '';
+        body.appendChild(grid);
+      } else {
+        hint.textContent = 'Hraj na klávesnici alebo MIDI klávesoch (pri zapnutom Rec Takt sa noty uložia do taktu).';
+        if (!state.clips.synth[bar]) state.clips.synth[bar] = { notes: [] };
+        const clip = state.clips.synth[bar];
+
+        const piano = document.createElement('div');
+        piano.className = 'piano';
+        const whiteNotes = [
+          { midi: 60, label: 'C4' }, { midi: 62, label: 'D4' }, { midi: 64, label: 'E4' }, { midi: 65, label: 'F4' },
+          { midi: 67, label: 'G4' }, { midi: 69, label: 'A4' }, { midi: 71, label: 'B4' }, { midi: 72, label: 'C5' }
+        ];
+        whiteNotes.forEach((wn) => {
+          const k = document.createElement('div');
+          k.className = 'key';
+          k.textContent = wn.label;
+          k.onpointerdown = (e) => {
+            e.preventDefault();
+            k.classList.add('active');
+            handleLiveNoteOn(wn.midi, 100);
+            if (!isRecording) {
+              const nextBeat = clip.notes.length % 4;
+              clip.notes.push({ midi: wn.midi, startBeat: nextBeat, durBeats: 1, vel: 100 });
+              renderArrange();
+            }
+          };
+          const up = () => { k.classList.remove('active'); handleLiveNoteOff(wn.midi); };
+          k.onpointerup = up;
+          k.onpointerleave = up;
+          piano.appendChild(k);
+        });
+
+        const list = document.createElement('div');
+        list.className = 'hint';
+        list.textContent = clip.notes.length
+          ? 'Noty v takte: ' + clip.notes.map((n) => `MIDI ${n.midi} @${n.startBeat}b`).join(', ')
+          : 'Zatiaľ žiadne noty v tomto takte.';
+
+        body.innerHTML = '';
+        body.appendChild(piano);
+        body.appendChild(list);
+      }
     }
 
-    window.toggleMute = (idx) => { tracks[idx].muted = !tracks[idx].muted; renderTracks(); };
-    window.deleteTrack = (idx) => { tracks.splice(idx, 1); renderTracks(); };
+    // Eventy
+    document.querySelectorAll('.bar-cell').forEach((cell) => {
+      cell.onclick = () => {
+        state.selected = { track: cell.dataset.track, bar: Number(cell.dataset.bar) };
+        renderArrange();
+        renderEditor();
+      };
+    });
 
-    // 5. Dotyková klaviatúra na spodku obrazovky (C4 - C5)
-    const notes = [
-      { n: 60, l: 'C' }, { n: 62, l: 'D' }, { n: 64, l: 'E' }, { n: 65, l: 'F' },
-      { n: 67, l: 'G' }, { n: 69, l: 'A' }, { n: 71, l: 'B' }, { n: 72, l: 'C5' }
-    ];
-    const kb = document.getElementById('touchKeys');
-    notes.forEach(({ n, l }) => {
-      const key = document.createElement('div');
-      key.className = 'key';
-      key.textContent = l;
-      key.addEventListener('pointerdown', (e) => { e.preventDefault(); key.classList.add('active'); handleNoteOn(n, 100); });
-      const release = () => { key.classList.remove('active'); handleNoteOff(n); };
-      key.addEventListener('pointerup', release);
-      key.addEventListener('pointerleave', release);
-      kb.appendChild(key);
+    document.getElementById('gmProgram').onchange = (e) => {
+      const val = e.target.value;
+      if (val.startsWith('custom:')) {
+        activeCustomInstId = val;
+      } else {
+        activeCustomInstId = null;
+        state.program = Number(val);
+        if (synth) synth.setProgram(0, state.program);
+      }
+      renderEditor();
+    };
+
+    document.getElementById('addInstBtn').onclick = () => document.getElementById('instFileInput').click();
+    document.getElementById('instFileInput').onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const inst = await registry.installFile(file);
+        refreshInstrumentSelect();
+        document.getElementById('gmProgram').value = inst.id;
+        activeCustomInstId = inst.id;
+        renderEditor();
+      } catch (err) {
+        alert('Chyba pri načítaní nástroja: ' + err.message);
+      }
+      e.target.value = '';
+    };
+
+    document.getElementById('mute-synth').onclick = (e) => {
+      state.muted.synth = !state.muted.synth;
+      e.target.classList.toggle('muted', state.muted.synth);
+    };
+    document.getElementById('mute-drums').onclick = (e) => {
+      state.muted.drums = !state.muted.drums;
+      e.target.classList.toggle('muted', state.muted.drums);
+    };
+
+    document.getElementById('playBtn').onclick = () => startPlayback(false);
+    document.getElementById('recBtn').onclick = () => startPlayback(true);
+    document.getElementById('stopBtn').onclick = stopPlayback;
+
+    document.getElementById('exportRecordedBtn').onclick = async () => {
+      const bytes = buildMidiFromTracks({ onlyNonEmpty: true });
+      if (!bytes) return;
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+      await downloadMidiBytes(bytes, `sketcher-${stamp}.mid`);
+    };
+
+    document.getElementById('exportBtn').onclick = async () => {
+      const bytes = buildMidiFromTracks({ onlyNonEmpty: false });
+      if (!bytes) return;
+      await downloadMidiBytes(bytes, 'sketcher-fm.mid');
+    };
+
+    document.getElementById('importTrigger').onclick = () => document.getElementById('importFile').click();
+    document.getElementById('importFile').onchange = (e) => importMidi(e.target.files[0]);
+
+    document.getElementById('clearClipBtn').onclick = () => {
+      state.clips[state.selected.track][state.selected.bar] = null;
+      renderArrange();
+      renderEditor();
+    };
+
+    registry.restoreSaved().then(() => {
+      refreshInstrumentSelect();
+      renderArrange();
+      renderEditor();
     });
   </script>
 </body>
