@@ -1,10 +1,39 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#1e1e1e" />
-  <rect x="96" y="140" width="64" height="232" rx="8" fill="#ffffff" />
-  <rect x="176" y="140" width="64" height="232" rx="8" fill="#ffffff" />
-  <rect x="256" y="140" width="64" height="232" rx="8" fill="#ffffff" />
-  <rect x="336" y="140" width="64" height="232" rx="8" fill="#ffffff" />
-  <rect x="144" y="140" width="40" height="140" rx="6" fill="#ff5252" />
-  <rect x="224" y="140" width="40" height="140" rx="6" fill="#ff5252" />
-  <rect x="304" y="140" width="40" height="140" rx="6" fill="#ff5252" />
+  <defs>
+    
+    <mask id="under-ear">
+      <rect width="512" height="512" fill="#fff" />
+      <path d="M 192 260
+               C 192 146, 246 92, 316 92
+               C 386 92, 418 152, 418 228
+               C 418 292, 386 334, 358 358
+               C 338 376, 332 422, 278 422
+               C 214 422, 192 368, 192 260 Z" fill="#000" stroke="#000" stroke-width="34" stroke-linejoin="round" />
+    </mask>
+  </defs>
+
+  <rect width="512" height="512" rx="108" fill="#181b22" />
+
+  
+  <g transform="translate(0 -12) rotate(14 256 162)" mask="url(#under-ear)" stroke="#eef2f7" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="128" y="136" width="292" height="52" fill="#f59e0b" />
+    <polygon points="56,162 128,136 128,188" fill="#fde68a" />
+    <polygon points="56,162 84,151.8 84,172.2" fill="#eef2f7" stroke="none" />
+    <rect x="420" y="136" width="36" height="52" rx="6" fill="#ef4444" />
+  </g>
+
+  
+  <g fill="none" stroke="#eef2f7" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 192 260
+             C 192 146, 246 92, 316 92
+             C 386 92, 418 152, 418 228
+             C 418 292, 386 334, 358 358
+             C 338 376, 332 422, 278 422
+             C 214 422, 192 368, 192 260 Z" fill="#181b22" />
+    <path d="M 248 272
+             C 248 192, 282 152, 326 152
+             C 364 152, 376 190, 376 232
+             C 376 254, 368 270, 358 278" />
+    <path d="M 248 250 C 278 250, 288 270, 288 292 C 288 312, 272 326, 248 326" />
+  </g>
 </svg>
