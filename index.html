@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#1e1e1e" />
+  <title>Mini MIDI Looper</title>
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, sans-serif;
+      background: #121212; color: #f5f5f5;
+      display: flex; flex-direction: column; height: 100dvh; padding: 12px; gap: 10px;
+    }
+    header { display: flex; justify-content: space-between; align-items: center; }
+    h1 { font-size: 1.1rem; margin: 0; }
+    .badge { font-size: 0.75rem; padding: 4px 8px; border-radius: 12px; background: #2c2c2c; color: #aaa; }
+    .badge.ok { background: #1b4332; color: #74c69d; }
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    select, button {
+      background: #242424; color: #fff; border: 1px solid #383838;
+      border-radius: 10px; padding: 12px; font-size: 0.95rem; font-weight: 600;
+    }
+    button:active { transform: scale(0.98); }
+    button.rec { background: #7f1d1d; border-color: #ef4444; }
+    button.rec.active { background: #ef4444; animation: pulse 1s infinite; }
+    button.play.active { background: #15803d; border-color: #22c55e; }
+    @keyframes pulse { 50% { opacity: 0.6; } }
+    .tracks {
+      flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+      background: #181818; padding: 10px; border-radius: 12px; border: 1px solid #2a2a2a;
+    }
+    .track {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #242424; padding: 10px 12px; border-radius: 8px;
+    }
+    .track.muted { opacity: 0.45; }
+    .track-btns { display: flex; gap: 6px; }
+    .track-btns button { padding: 6px 10px; font-size: 0.8rem; }
+    .keyboard {
+      display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; height: 110px;
+    }
+    .key {
+      background: #e5e5e5; color: #111; border-radius: 0 0 8px 8px;
+      display: flex; align-items: flex-end; justify-content: center;
+      padding-bottom: 8px; font-weight: bold; font-size: 0.8rem;
+    }
+    .key:active, .key.active { background: #60a5fa; color: #fff; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>🎹 MIDI Layer</h1>
+    <span id="midiStatus" class="badge">MIDI: Hľadám...</span>
+  </header>
+
+  <div class="controls">
+    <select id="soundPreset">
+      <option value="keys">Zvuk: Soft Keys</option>
+      <option value="synth">Zvuk: Synth Lead</option>
+      <option value="bass">Zvuk: Deep Bass</option>
+    </select>
+    <button id="recBtn" class="rec">● Nahrať stopu</button>
+    <button id="playBtn" class="play">▶ Prehrať vrstvy</button>
+    <button id="stopBtn">■ Stop</button>
+  </div>
+
+  <div class="tracks" id="trackList">
+    <div style="color:#777; font-size:0.85rem; text-align:center; margin-top:20px;">
+      Zatiaľ žiadne stopy. Stlač „Nahrať stopu“ a zahraj na MIDI klávesoch alebo displeji.
+    </div>
+  </div>
+
+  <div class="keyboard" id="touchKeys"></div>
+
+  <script>
+    // 1. Registrácia Service Workera pre PWA
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(console.error);
+    }
+
+    // 2. Web Audio API Syntetizátor (základné zvuky)
+    let ctx = null;
+    const activeOscs = new Map();
+
+    function ensureAudio() {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+    }
+
+    function midiToFreq(note) {
+      return 440 * Math.pow(2, (note - 69) / 12);
+    }
+
+    function playNote(note, velocity = 100, presetOverride = null) {
+      ensureAudio();
+      const key = `${presetOverride || 'live'}_${note}`;
+      if (activeOscs.has(key)) stopNote(note, presetOverride);
+
+      const preset = presetOverride || document.getElementById('soundPreset').value;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      if (preset === 'keys') {
+        osc.type = 'triangle';
+        filter.type = 'lowpass';
+        filter.frequency.value = 1800;
+      } else if (preset === 'synth') {
+        osc.type = 'sawtooth';
+        filter.type = 'lowpass';
+        filter.frequency.value = 2600;
+      } else {
+        osc.type = 'square';
+        filter.type = 'lowpass';
+        filter.frequency.value = 550;
+      }
+
+      osc.frequency.value = midiToFreq(note);
+      const vol = (velocity / 127) * 0.25;
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(Math.max(vol, 0.01), ctx.currentTime + 0.015);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+
+      activeOscs.set(key, { osc, gain });
+    }
+
+    function stopNote(note, presetOverride = null) {
+      const key = `${presetOverride || 'live'}_${note}`;
+      const voice = activeOscs.get(key);
+      if (!voice || !ctx) return;
+      voice.gain.gain.setValueAtTime(voice.gain.gain.value, ctx.currentTime);
+      voice.gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.08);
+      voice.osc.stop(ctx.currentTime + 0.09);
+      activeOscs.delete(key);
+    }
+
+    // 3. Web MIDI API (pripojenie fyzických klávesov)
+    const midiStatus = document.getElementById('midiStatus');
+    if (navigator.requestMIDIAccess) {
+      navigator.requestMIDIAccess().then((access) => {
+        const updateInputs = () => {
+          const inputs = Array.from(access.inputs.values());
+          if (inputs.length > 0) {
+            midiStatus.textContent = `MIDI: ${inputs[0].name}`;
+            midiStatus.classList.add('ok');
+            inputs.forEach((input) => {
+              input.onmidimessage = (msg) => {
+                const [status, note, vel] = msg.data;
+                const cmd = status & 0xf0;
+                if (cmd === 144 && vel > 0) handleNoteOn(note, vel);
+                else if (cmd === 128 || (cmd === 144 && vel === 0)) handleNoteOff(note);
+              };
+            });
+          } else {
+            midiStatus.textContent = 'MIDI: Nepripojené';
+            midiStatus.classList.remove('ok');
+          }
+        };
+        updateInputs();
+        access.onstatechange = updateInputs;
+      }).catch(() => {
+        midiStatus.textContent = 'MIDI: Nepodporované';
+      });
+    } else {
+      midiStatus.textContent = 'MIDI: Len dotyk (iOS)';
+    }
+
+    // 4. Vrstvenie stôp (Multi-track MIDI Recorder & Looper)
+    let tracks = [];
+    let isRecording = false;
+    let recStart = 0;
+    let currentEvents = [];
+    let playbackTimers = [];
+
+    function handleNoteOn(note, vel = 100) {
+      playNote(note, vel);
+      if (isRecording) {
+        currentEvents.push({ type: 'on', note, vel, time: performance.now() - recStart });
+      }
+    }
+
+    function handleNoteOff(note) {
+      stopNote(note);
+      if (isRecording) {
+        currentEvents.push({ type: 'off', note, time: performance.now() - recStart });
+      }
+    }
+
+    const recBtn = document.getElementById('recBtn');
+    const playBtn = document.getElementById('playBtn');
+    const stopBtn = document.getElementById('stopBtn');
+
+    recBtn.onclick = () => {
+      ensureAudio();
+      if (!isRecording) {
+        isRecording = true;
+        recStart = performance.now();
+        currentEvents = [];
+        recBtn.textContent = '■ Uložiť stopu';
+        recBtn.classList.add('active');
+        if (tracks.length > 0) playAllTracks(); // Pri vrstvení pustí existujúce stopy do pozadia
+      } else {
+        isRecording = false;
+        recBtn.textContent = '● Nahrať stopu';
+        recBtn.classList.remove('active');
+        stopAllTracks();
+        if (currentEvents.length > 0) {
+          tracks.push({
+            id: Date.now(),
+            name: `Stopa ${tracks.length + 1}`,
+            preset: document.getElementById('soundPreset').value,
+            events: currentEvents,
+            muted: false
+          });
+          renderTracks();
+        }
+      }
+    };
+
+    function playAllTracks() {
+      stopAllTracks();
+      if (tracks.length === 0) return;
+      playBtn.classList.add('active');
+
+      let maxDuration = 0;
+      tracks.forEach((track) => {
+        if (track.muted) return;
+        track.events.forEach((ev) => {
+          if (ev.time > maxDuration) maxDuration = ev.time;
+          const t = setTimeout(() => {
+            if (ev.type === 'on') playNote(ev.note, ev.vel, track.preset);
+            else stopNote(ev.note, track.preset);
+          }, ev.time);
+          playbackTimers.push(t);
+        });
+      });
+
+      // Automatické opakovanie slučky (loop)
+      const loopTimer = setTimeout(() => {
+        if (playBtn.classList.contains('active')) playAllTracks();
+      }, maxDuration + 150);
+      playbackTimers.push(loopTimer);
+    }
+
+    function stopAllTracks() {
+      playbackTimers.forEach(clearTimeout);
+      playbackTimers = [];
+      playBtn.classList.remove('active');
+      activeOscs.forEach((_, key) => {
+        const [preset, note] = key.split('_');
+        stopNote(Number(note), preset === 'live' ? null : preset);
+      });
+    }
+
+    playBtn.onclick = playAllTracks;
+    stopBtn.onclick = stopAllTracks;
+
+    function renderTracks() {
+      const list = document.getElementById('trackList');
+      if (tracks.length === 0) {
+        list.innerHTML = '<div style="color:#777; font-size:0.85rem; text-align:center; margin-top:20px;">Žiadne stopy.</div>';
+        return;
+      }
+      list.innerHTML = '';
+      tracks.forEach((t, idx) => {
+        const div = document.createElement('div');
+        div.className = `track ${t.muted ? 'muted' : ''}`;
+        div.innerHTML = `
+          <div><strong>${t.name}</strong> <small style="color:#aaa">(${t.preset})</small></div>
+          <div class="track-btns">
+            <button onclick="toggleMute(${idx})">${t.muted ? 'Unmute' : 'Mute'}</button>
+            <button onclick="deleteTrack(${idx})">✕</button>
+          </div>
+        `;
+        list.appendChild(div);
+      });
+    }
+
+    window.toggleMute = (idx) => { tracks[idx].muted = !tracks[idx].muted; renderTracks(); };
+    window.deleteTrack = (idx) => { tracks.splice(idx, 1); renderTracks(); };
+
+    // 5. Dotyková klaviatúra na spodku obrazovky (C4 - C5)
+    const notes = [
+      { n: 60, l: 'C' }, { n: 62, l: 'D' }, { n: 64, l: 'E' }, { n: 65, l: 'F' },
+      { n: 67, l: 'G' }, { n: 69, l: 'A' }, { n: 71, l: 'B' }, { n: 72, l: 'C5' }
+    ];
+    const kb = document.getElementById('touchKeys');
+    notes.forEach(({ n, l }) => {
+      const key = document.createElement('div');
+      key.className = 'key';
+      key.textContent = l;
+      key.addEventListener('pointerdown', (e) => { e.preventDefault(); key.classList.add('active'); handleNoteOn(n, 100); });
+      const release = () => { key.classList.remove('active'); handleNoteOff(n); };
+      key.addEventListener('pointerup', release);
+      key.addEventListener('pointerleave', release);
+      kb.appendChild(key);
+    });
+  </script>
+</body>
+</html>
